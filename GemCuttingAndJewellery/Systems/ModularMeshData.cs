@@ -1,4 +1,5 @@
-﻿using System;
+﻿using Cairo.Freetype;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -17,7 +18,9 @@ namespace GemCuttingAndJewellery.Systems
         public class Vertex
         {
             public Vec3f Position;
+            public int Color = ColorUtil.WhiteArgb;
             public List<Face> AdjacentFaces = new();
+            public List<Edge> AdjacentEdges = new();
         }
 
         public class VertexRenderData
@@ -27,12 +30,18 @@ namespace GemCuttingAndJewellery.Systems
             public int Flags;
             public byte TextureIndex;
         }
-
+        public class Edge
+        {
+            public Vertex[] Vertices;
+            public VertexRenderData[] RenderData;
+            public int Color = ColorUtil.WhiteArgb;
+        }
         public class Face
         {
             public Vertex[] Vertices;        // shared geometric vertices for adjacency
             public VertexRenderData[] RenderData; // per-slot render data, parallel to Vertices
             public Vec3f Normal;
+            public int Color = ColorUtil.WhiteArgb;
             public TextureAtlasPosition TexPos;
 
             public void RecalculateNormal()
@@ -47,6 +56,7 @@ namespace GemCuttingAndJewellery.Systems
         }
 
         public List<Vertex> Vertices = new();
+        public List<Edge> Edges = new();
         public List<Face> Faces = new();
 
         // Build from existing MeshData after tesselation
@@ -71,6 +81,40 @@ namespace GemCuttingAndJewellery.Systems
                 }
 
                 indexToVertex[i] = positionToVertex[key];
+            }
+
+            for (int i = 0; i < mesh.IndicesCount - 1; i++ )
+            {
+                int i0 = mesh.Indices[i];
+                int i1 = mesh.Indices[i + 1];
+                var edge = new Edge
+                {
+                    Vertices =
+                    [
+                        indexToVertex[i0],
+                        indexToVertex[i1]
+                    ],
+                    RenderData =
+                    [
+                        new VertexRenderData
+                        {
+                            U = mesh.Uv[i0 * 2],
+                            V = mesh.Uv[i0 * 2 + 1],
+                            Flags = mesh.Flags != null ? mesh.Flags[i0] : 0,
+                            TextureIndex = mesh.TextureIndices != null ? mesh.TextureIndices[i/6] : (byte)0
+                        },
+                        new VertexRenderData
+                        {
+                            U = mesh.Uv[i1 * 2],
+                            V = mesh.Uv[i1 * 2 + 1],
+                            Flags = mesh.Flags != null ? mesh.Flags[i1] : 0,
+                            TextureIndex = mesh.TextureIndices != null ? mesh.TextureIndices[i/6] : (byte)0
+                        }
+                    ]
+                };
+                foreach (var v in edge.Vertices.Distinct())
+                    v.AdjacentEdges.Add(edge);
+                mod.Edges.Add(edge);
             }
 
             for (int i = 0; i < mesh.IndicesCount; i += 6)
@@ -151,8 +195,7 @@ namespace GemCuttingAndJewellery.Systems
                     {
                         VertexRenderData rd = face.RenderData[i];
                         int idx = mesh.VerticesCount;
-
-                        mesh.AddVertex(v.Position.X, v.Position.Y, v.Position.Z, rd.U, rd.V, ColorUtil.WhiteArgb);
+                        mesh.AddVertex(v.Position.X, v.Position.Y, v.Position.Z, rd.U, rd.V, face.Color);
                         mesh.Flags[idx] = rd.Flags;
                     }
 

@@ -20,7 +20,6 @@ public class BlockEntityFacetingTable : BlockEntityContainer
     public override string InventoryClassName => "facetingtable";
     private ItemSlot LapSlot => Inventory[0];
 
-    private ICoreClientAPI _capi;
 
     public BlockEntityFacetingTable()
     {
@@ -31,7 +30,6 @@ public class BlockEntityFacetingTable : BlockEntityContainer
     {
         base.Initialize(api);
         this.sapi = api as ICoreServerAPI;
-        _capi = api as ICoreClientAPI;
     }
 
     public bool OnInteract(IPlayer byPlayer, BlockSelection blockSel, IWorldAccessor world)

@@ -30,6 +30,7 @@ namespace GemCuttingAndJewellery.Systems
             normal.Normalize();
             return normal;
         }
+
         public static Vec3f GetVertex(MeshData mesh, int index)
         {
             return new Vec3f(

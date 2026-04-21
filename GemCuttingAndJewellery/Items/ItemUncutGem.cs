@@ -205,7 +205,9 @@ namespace GemCuttingAndJewellery.Items
             MeshData compiled = modularMeshCache![key].ToMeshData();
             meshRefCache![key]?.Dispose();
             meshRefCache[key] = capi!.Render.UploadMultiTextureMesh(compiled);
+
             meshTest(meshCache![key], compiled);
+
             meshCache![key] = compiled;
         }
 
