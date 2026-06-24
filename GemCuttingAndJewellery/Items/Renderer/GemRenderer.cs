@@ -13,26 +13,27 @@ namespace GemCuttingAndJewellery.Items.Renderer
     {
         private ICoreClientAPI capi;
         private MeshRef meshRef;
-        private MeshData meshData;
+        public MeshData meshData;
 
         public float OffX { get; set; }
         public float OffY { get; set; }
         public float ZLift { get; set; }
         public float Scale { get; set; }
+        public float Zoom { get; set; }
         public float YawDeg { get; set; }
         public float PitchDeg { get; set; }
         public float RollDeg { get; set; }
 
-        public Matrixf m;
-        public Matrixf v;
-        public Matrixf p;
+        public Matrixf? m;
+        public Matrixf? v;
+        public Matrixf? p;
 
         public (Vec3d, Vec3d) BoundingBox { get; set; }
 
-        public Vec3f Pivot { get; set; }
-        public Vec3f Center { get; set; }
+        public Vec3f? Pivot { get; set; }
+        public Vec3f? Center { get; set; }
 
-        public MeshData meshC;
+        public MeshData? meshC;
 
         public GemRenderer(ICoreClientAPI api, MeshData meshD)
         {
@@ -41,6 +42,7 @@ namespace GemCuttingAndJewellery.Items.Renderer
             OffY = 0;
             ZLift = 0;
             Scale = 1;
+            Zoom = 10;
             YawDeg = 0;
             PitchDeg = 0;
             RollDeg = 0;
@@ -63,7 +65,7 @@ namespace GemCuttingAndJewellery.Items.Renderer
                 meshC.Dispose();
             }
             meshC = meshData.Clone();
-            var pos = e.SidedPos;
+            var pos = e.Pos;
             double lx = pos.X, ly = pos.Y, lz = pos.Z;
             double cx = r.FrameWidth / 2, cy = r.FrameHeight / 2;
 
@@ -76,39 +78,44 @@ namespace GemCuttingAndJewellery.Items.Renderer
                     prev?.Stop();
                     var lpos = new BlockPos((int)Math.Floor(lx), (int)Math.Floor(ly), (int)Math.Floor(lz));
 
+                    //r.OrthoMode((int)Scale, (int)Scale);
                     IStandardShaderProgram prog = r.PreparedStandardShader(lpos.X, lpos.Y, lpos.Z);
-                    prog.Tex2D = capi.ItemTextureAtlas.AtlasTextures[0].TextureId;
+                    
+                    if (prog == null) return;
+
+                    prog.Tex2D = capi.ItemTextureAtlas.AtlasTextures[0].TextureId+1;
 
                     float yawEff = YawDeg, pitchEff = PitchDeg, rollEff = RollDeg;
 
                     m = new Matrixf()
                         .Identity();
-
                         
                     prog.ModelMatrix = m.Values;
 
                     v = new Matrixf()
                         .Identity()
-                        .Translate(0,0,-1)
-                        .Translate((float)(cx + OffX), (float)(cy + OffY), -510)
+                        .Translate((float)(cx + OffX), (float)(cy + OffY), -500)
                         .RotateX(pitchEff)
                         .RotateY(yawEff)
                         .RotateZ(rollEff)
-                        .Scale(Scale * Scale, Scale * Scale, Scale * Scale)
-                        .Translate(-Pivot.Z, -Pivot.Y, -Pivot.Z);
+                        .Scale(-Scale * Zoom, Scale * Zoom, Scale * Zoom)
+                        .Translate(-Pivot!.Z, -Pivot!.Y, -Pivot!.Z);
                     prog.ViewMatrix = v.Values;
 
                     p = new Matrixf(r.CurrentProjectionMatrix);
                     prog.ProjectionMatrix = r.CurrentProjectionMatrix;
 
-                    prog.ExtraGlow = 120;
-                    prog.RgbaGlowIn = new Vec4f(1, 1, 1, 0.1f);
+                    prog.ExtraGlow = 200;
+                    prog.RgbaGlowIn = new Vec4f(1, 1, 1, 0.01f);
 
                     r.RenderMesh(meshRef);
                     meshC.MatrixTransform(v.Values);
                     BoundingBox = GeometryPicker.GetBoundingBox(meshC);
                     //capi.Logger.Debug($"{BoundingBox}");
                     prog.Stop();
+                } catch (NullReferenceException ex)
+                {
+                    capi.Logger.Debug(ex.Message);
                 }
                 finally
                 {

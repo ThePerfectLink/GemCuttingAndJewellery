@@ -1,8 +1,8 @@
 [
   {
-    "ingredientPattern": "_G_,BGT",
+    "ingredientPattern": "_G_,BGB,TGT",
     "width": 3,
-    "height": 2,
+    "height": 3,
     "ingredients": {
       "G": {
         "type": "item",
@@ -10,7 +10,7 @@
       },
       "T": {
         "type": "item",
-        "code": "game:metallamellae-brass"
+        "code": "game:metalbit-brass"
       },
       "B": {
         "type": "item",
@@ -26,9 +26,9 @@
     }
   },
   {
-    "ingredientPattern": "_G_,BGT",
+    "ingredientPattern": "_G_,BGT,TGT",
     "width": 3,
-    "height": 2,
+    "height": 3,
     "ingredients": {
       "G": {
         "type": "block",
@@ -36,7 +36,7 @@
       },
       "T": {
         "type": "item",
-        "code": "game:metallamellae-brass"
+        "code": "game:metalbit-brass"
       },
       "B": {
         "type": "item",

@@ -1,6 +1,7 @@
 ﻿using Cairo;
 using GemCuttingAndJewellery.Items;
 using GemCuttingAndJewellery.Items.Renderer;
+using HarmonyLib;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -8,27 +9,24 @@ using System.Text;
 using System.Threading.Tasks;
 using Vintagestory.API.Client;
 using Vintagestory.API.Common;
-using Vintagestory.API.Config;
+using Vintagestory.API.Datastructures;
 using Vintagestory.API.MathTools;
-using Vintagestory.Client.NoObf;
+using Vintagestory.GameContent;
 
 namespace GemCuttingAndJewellery.Systems
 {
     internal class GuiGemSelection : GuiDialogBlockEntity
     {
-        private readonly ICoreClientAPI capi;
+        private new readonly ICoreClientAPI capi;
 
         private BlockPos blockEntityPos;
         private string dialogTitle;
         private ModularMeshData modularMesh;
         private const double dialogWidth = 640, dialogHeight = 520;
-        private MeshData? meshData;
+        private MeshData meshData;
         private GemRenderer? gemRenderer;
         private Vec2f? mousePos;
-        private ItemDopstick dopStick;
-        private IPlayer player;
-        private BlockSelection block;
-        private int updatedToolMode;
+        private Vec3i[] updatedToolMode;
         private long guiOpenedTime;
         private ItemSlot slot;
 
@@ -38,13 +36,12 @@ namespace GemCuttingAndJewellery.Systems
         {
             this.capi = capi;
             this.modularMesh = modularMesh;
+            //this.meshData = meshData;
             this.blockEntityPos = blockEntityPos;
             this.dialogTitle = dialogTitle;
             SetupDialog();
             SetupGemSelection();
-            this.dopStick = dopStick;
-            this.player = player;
-            this.block = block;
+            updatedToolMode = slot.Itemstack.Attributes.GetVec3is("grindedFace", []);
             this.slot = slot;
         }
 
@@ -54,18 +51,20 @@ namespace GemCuttingAndJewellery.Systems
             // Set up the dialog's UI elements here
             ElementBounds elementBounds = ElementBounds.Fixed(0, -20, dialogWidth, dialogHeight).WithAlignment(EnumDialogArea.CenterMiddle);
             ElementBounds titleBounds = ElementBounds.Fixed(0, 0, dialogWidth, dialogHeight).WithAlignment(EnumDialogArea.CenterMiddle);
+            ElementBounds buttonBounds = ElementBounds.Fixed( dialogWidth / 2 - 30, -240, 20, 20 ).WithAlignment(EnumDialogArea.CenterMiddle);
 
             ClearComposers();
 
             SingleComposer = capi.Gui
-                .CreateCompo("gemselectiondialog", elementBounds)
+                .CreateCompo("gemSelectionDialog", elementBounds)
                 .AddDynamicCustomDraw(titleBounds, new DrawDelegateWithBounds(OnInterfaceDraw), "selectionDraw")
+                .AddSmallButton("X", OnCloseButton, buttonBounds)
                 .Compose(true);
         }
 
         private void SetupGemSelection()
         {
-            // Set up the gem selection UI elements here
+            //Set up the gem selection UI elements here
             meshData = modularMesh.ToMeshData();
         }
 
@@ -100,6 +99,12 @@ namespace GemCuttingAndJewellery.Systems
             ctx.Restore();
         }
 
+        public bool OnCloseButton()
+        {
+            TryClose();
+            return true;
+        }
+
         private void DrawRect(Context ctx, double x, double y, double w, double h, double r)
         {
             ctx.Rectangle(x, y, w, h);
@@ -121,17 +126,13 @@ namespace GemCuttingAndJewellery.Systems
 
         private void Update(float dt)
         {
-            if (!IsOpened())
-            {
-                return;
-            }
-
-            var customDraw = SingleComposer.GetCustomDraw("selectionDraw");
-            customDraw?.Redraw();
-
+            if (!IsOpened()) return;
+            SingleComposer.GetCustomDraw("selectionDraw").Redraw();
+            // Guard against double-registration
+            if (updateCallbackId != 0)
+                capi.Event.UnregisterCallback(updateCallbackId);
             updateCallbackId = capi.Event.RegisterCallback(Update, 16);
         }
-
         private long updateCallbackId;
         public override void OnGuiOpened()
         {
@@ -149,85 +150,152 @@ namespace GemCuttingAndJewellery.Systems
 
             try
             {
-                meshData = modularMesh.ToMeshData();
+                gemRenderer = new GemRenderer(capi, meshData);
+                gemRenderer.OffX = 0f; gemRenderer.OffY = 0f; gemRenderer.ZLift = -1000f; gemRenderer.Scale = 50f;
+                gemRenderer.BoundingBox = GeometryPicker.GetBoundingBox(meshData);
+                gemRenderer.Pivot = new Vec3f(0.5f, -(float)(gemRenderer.BoundingBox.Item2.Y - gemRenderer.BoundingBox.Item1.Y) / 2, 0.5f);
+                capi!.Event.RegisterRenderer(gemRenderer, EnumRenderStage.Ortho, "gemcutting-selection");
+
+                //ctrls.Sneak = true;
+                updateCallbackId = capi.Event.RegisterCallback(Update, 16);
             }
             catch (Exception ex)
             {
-                capi?.Logger.Error("Failed to generate mesh data for gem selection dialog: " + ex.Message);
+                capi?.Logger.Debug("Failed to generate mesh data for gem selection dialog: " + ex.Message);
                 TryClose();
             }
-
-            gemRenderer = new GemRenderer(capi!, meshData);
-            gemRenderer.OffX = 0f; gemRenderer.OffY = 0f; gemRenderer.ZLift = -1000f; gemRenderer.Scale = 50f;
-            gemRenderer.BoundingBox = GeometryPicker.GetBoundingBox(meshData);
-            gemRenderer.Pivot = new Vec3f(0.5f, -(float)(gemRenderer.BoundingBox.Item2.Y - gemRenderer.BoundingBox.Item1.Y) / 2, 0.5f);
-
-            capi!.Event.RegisterRenderer(gemRenderer, EnumRenderStage.Ortho, "gemcutting-selection");
-
-            capi.World.Player.Entity.Controls.Sneak = true;
-            updateCallbackId = capi.Event.RegisterCallback(Update, 16);
         }
         public override void OnMouseDown(MouseEvent args)
         {
             if (args.Button == EnumMouseButton.Left)
             {
                 mousePos = new Vec2f(args.X, args.Y);
-                
-                Vec3d rayDir = GeometryPicker.ScreenRay(capi, args.X, args.Y);
-                Vec3d rayOri = new Vec3d(capi.Render.FrameWidth/2, capi.Render.FrameHeight/2, 0);
-                Ray hitDetector = new Ray(rayOri, rayDir);
-                
-                hitDetector.LimitToWalls(0, 0, -5000, capi.Render.FrameWidth, capi.Render.FrameHeight, 5000);
-                capi.Logger.Debug($"{mousePos}");
-                capi.Logger.Debug($"Origin: {rayOri}");
-                capi.Logger.Debug($"Direction: {rayDir}");
+
+                if (gemRenderer?.meshC == null)
+                {
+                    base.OnMouseDown(args);
+                    return;
+                }
+
+                // meshC vertices are already in post-view-matrix space (screen-ish coords),
+                // so cast a ray straight forward from the mouse position in that same space.
+                // The view matrix maps gem center to (cx, cy, -500), so Z axis is depth.
+                // Ray origin: the mouse position on the near plane (Z = 0)
+                // Ray direction: straight into the screen (0, 0, -1) since ortho-style rendering
+
+                Vec3d rayOri = new Vec3d(args.X, args.Y, 0);
+                Vec3d rayDir = new Vec3d(0, 0, -1); // into the screen
+
                 int closestVert = -1;
                 double closestVertDist = double.MaxValue;
-                for ( int i = 0; i < gemRenderer.meshC.VerticesCount; i+=4)
+
+                for (int i = 0; i < gemRenderer.meshC.VerticesCount; i += 4)
                 {
-                    modularMesh.Faces[i / 4].Color = ColorUtil.WhiteArgb;
-                    Vec3d v0 = new Vec3d(gemRenderer.meshC.xyz[i * 3], gemRenderer.meshC.xyz[i * 3 + 1], gemRenderer.meshC.xyz[i * 3 + 2]);
-                    Vec3d v1 = new Vec3d(gemRenderer.meshC.xyz[(i + 1) * 3], gemRenderer.meshC.xyz[(i + 1) * 3 + 1], gemRenderer.meshC.xyz[(i + 1) * 3 + 2]);
-                    Vec3d v2 = new Vec3d(gemRenderer.meshC.xyz[(i + 2) * 3], gemRenderer.meshC.xyz[(i + 2) * 3 + 1], gemRenderer.meshC.xyz[(i + 2) * 3 + 2]);
-                    Vec3d v3 = new Vec3d(gemRenderer.meshC.xyz[(i + 3) * 3], gemRenderer.meshC.xyz[(i + 3) * 3 + 1], gemRenderer.meshC.xyz[(i + 3) * 3 + 2]);
-                    if (GeometryHelper.CalculateQuadNormal(v0.ToVec3f(),v1.ToVec3f(),v2.ToVec3f(),v3.ToVec3f()).Dot(new Vec3f((float)rayDir.X, (float)rayDir.Y, (float)rayDir.Z)) >= 0)
-                        continue;
+                    //modularMesh.Faces[i / 4].Color = ColorUtil.WhiteArgb;
+                    Vec3d v0 = GetVertex(gemRenderer.meshC, i);
+                    Vec3d v1 = GetVertex(gemRenderer.meshC, i + 1);
+                    Vec3d v2 = GetVertex(gemRenderer.meshC, i + 2);
+                    Vec3d v3 = GetVertex(gemRenderer.meshC, i + 3);
+
+                    // Backface culling: normal Z component < 0 means facing away
+                    Vec3f normal = GeometryHelper.CalculateQuadNormal(
+                        v0.ToVec3f(), v1.ToVec3f(), v2.ToVec3f(), v3.ToVec3f());
+                    if (normal.Z >= 0) continue; // facing away from camera, skip
+
                     if (GeometryPicker.RayTriangle(rayOri, rayDir, v0, v1, v2, out double t0) && t0 < closestVertDist)
                     {
                         closestVertDist = t0;
-                        closestVert = i/4;
+                        closestVert = i / 4;
                     }
 
-                    // Test second triangle if real quad
-                    if (v2 != v3)
+                    if (v2 != v3 && GeometryPicker.RayTriangle(rayOri, rayDir, v0, v2, v3, out double t1) && t1 < closestVertDist)
                     {
-                        if (GeometryPicker.RayTriangle(rayOri, rayDir, v0, v2, v3, out double t1) && t1 < closestVertDist)
-                        {
-                            closestVertDist = t1;
-                            closestVert = i/4;
-                        }
+                        closestVertDist = t1;
+                        closestVert = i / 4;
                     }
-                    
                 }
-                if(closestVert != -1)
-                {
-                    modularMesh.Faces[closestVert].Color = ColorUtil.BlackArgb;
-                    updatedToolMode = closestVert;
-                }
-                meshData.Dispose();
-                meshData = modularMesh.ToMeshData();
-                gemRenderer.Remesh(meshData);
-                capi.Logger.Debug($"Min: {gemRenderer.BoundingBox.Item1} Max: {gemRenderer.BoundingBox.Item2}");
-            }
 
+                if (closestVert != -1)
+                {
+                    updatedToolMode = updatedToolMode.Prepend( ModularMeshData.FaceToVoxelCoord(modularMesh.Faces[closestVert])).ToArray();
+                    capi.Logger.Debug($"Hit face: {updatedToolMode.First().X} {updatedToolMode.First().Y} {updatedToolMode.First().Z}");
+                    modularMesh.Faces[closestVert].Color = ColorUtil.BlackArgb;
+
+                    // Rebuild mesh from updated modular data
+                    MeshData updated = modularMesh.ToMeshData();
+                    gemRenderer.Remesh(updated);
+                }
+            }
             base.OnMouseDown(args);
         }
+
+        private Vec3d GetVertex(MeshData mesh, int vertIndex)
+        {
+            return new Vec3d(
+                mesh.xyz[vertIndex * 3],
+                mesh.xyz[vertIndex * 3 + 1],
+                mesh.xyz[vertIndex * 3 + 2]
+            );
+        }
+        //public override void OnMouseDown(MouseEvent args)
+        //{
+        //    if (args.Button == EnumMouseButton.Left)
+        //    {
+        //        mousePos = new Vec2f(args.X, args.Y);
+
+        //        Vec3d rayDir = GeometryPicker.ScreenRay(capi, args.X, args.Y);
+        //        Vec3d rayOri = new Vec3d(capi.Render.FrameWidth / 2, capi.Render.FrameHeight / 2, 0);
+        //        Ray hitDetector = new Ray(rayOri, rayDir);
+
+        //        hitDetector.LimitToWalls(0, 0, -5000, capi.Render.FrameWidth, capi.Render.FrameHeight, 5000);
+        //        capi.Logger.Debug($"{mousePos}");
+        //        capi.Logger.Debug($"Origin: {rayOri}");
+        //        capi.Logger.Debug($"Direction: {rayDir}");
+        //        int closestVert = -1;
+        //        double closestVertDist = double.MaxValue;
+        //        for (int i = 0; i < gemRenderer.meshC.VerticesCount; i += 4)
+        //        {
+        //            //modularMesh.Faces[i / 4].Color = ColorUtil.WhiteArgb;
+        //            Vec3d v0 = new Vec3d(gemRenderer.meshC.xyz[i * 3], gemRenderer.meshC.xyz[i * 3 + 1], gemRenderer.meshC.xyz[i * 3 + 2]);
+        //            Vec3d v1 = new Vec3d(gemRenderer.meshC.xyz[(i + 1) * 3], gemRenderer.meshC.xyz[(i + 1) * 3 + 1], gemRenderer.meshC.xyz[(i + 1) * 3 + 2]);
+        //            Vec3d v2 = new Vec3d(gemRenderer.meshC.xyz[(i + 2) * 3], gemRenderer.meshC.xyz[(i + 2) * 3 + 1], gemRenderer.meshC.xyz[(i + 2) * 3 + 2]);
+        //            Vec3d v3 = new Vec3d(gemRenderer.meshC.xyz[(i + 3) * 3], gemRenderer.meshC.xyz[(i + 3) * 3 + 1], gemRenderer.meshC.xyz[(i + 3) * 3 + 2]);
+        //            if (GeometryHelper.CalculateQuadNormal(v0.ToVec3f(), v1.ToVec3f(), v2.ToVec3f(), v3.ToVec3f()).Dot(new Vec3f((float)rayDir.X, (float)rayDir.Y, (float)rayDir.Z)) >= 0)
+        //                continue;
+        //            if (GeometryPicker.RayTriangle(rayOri, rayDir, v0, v1, v2, out double t0) && t0 < closestVertDist)
+        //            {
+        //                closestVertDist = t0;
+        //                closestVert = i / 4;
+        //            }
+
+        //            // Test second triangle if real quad
+        //            if (v2 != v3)
+        //            {
+        //                if (GeometryPicker.RayTriangle(rayOri, rayDir, v0, v2, v3, out double t1) && t1 < closestVertDist)
+        //                {
+        //                    closestVertDist = t1;
+        //                    closestVert = i / 4;
+        //                }
+        //            }
+
+        //        }
+        //        if (closestVert != -1)
+        //        {
+        //            modularMesh.Faces[closestVert].Color = ColorUtil.BlackArgb;
+                    
+        //            updatedToolMode = closestVert;
+        //        }
+        //        gemRenderer.Remesh(meshData);
+        //        capi.Logger.Debug($"Min: {gemRenderer.BoundingBox.Item1} Max: {gemRenderer.BoundingBox.Item2}");
+        //    }
+        //    base.OnMouseDown(args);
+        //}
 
         public override void OnMouseMove(MouseEvent args)
         {
             if (mousePos != null)
             {
-                gemRenderer.YawDeg += args.DeltaX / 360f;
+                gemRenderer!.YawDeg += args.DeltaX / 360f;
                 gemRenderer.PitchDeg += args.DeltaY / 360f;
             }
             base.OnMouseMove(args);
@@ -241,14 +309,15 @@ namespace GemCuttingAndJewellery.Systems
             }
             base.OnMouseUp(args);
         }
+
         public override void OnGuiClosed()
         {
             if (gemRenderer != null) { capi.Event.UnregisterRenderer(gemRenderer, EnumRenderStage.Ortho); gemRenderer.Dispose(); gemRenderer = null; }
-            
+            capi.Logger.Debug("CLOSING");
             if (updateCallbackId != 0) { capi.Event.UnregisterCallback(updateCallbackId); updateCallbackId = 0; }
-            slot.Itemstack.ResolveBlockOrItem(capi.World);
+            slot.Itemstack!.ResolveBlockOrItem(capi.World);
             capi.Logger.Debug($"Selected tool mode: {updatedToolMode}");
-            slot.Itemstack.Attributes.SetInt("grindedFace", updatedToolMode);
+            slot.Itemstack.Attributes.SetVec3is("grindedFace", updatedToolMode);
             slot.MarkDirty();
 
             base.OnGuiClosed();

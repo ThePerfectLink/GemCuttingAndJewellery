@@ -1,4 +1,5 @@
-﻿using GemCuttingAndJewellery.BlockEntities;
+﻿using Cairo.Freetype;
+using GemCuttingAndJewellery.BlockEntities;
 using GemCuttingAndJewellery.BlockEntities.Mechanical;
 using GemCuttingAndJewellery.Blocks.Mechanical;
 using GemCuttingAndJewellery.Items.Renderer;
@@ -17,6 +18,8 @@ using Vintagestory.API.Common;
 using Vintagestory.API.Datastructures;
 using Vintagestory.API.MathTools;
 using Vintagestory.API.Server;
+using Vintagestory.API.Util;
+using Vintagestory.GameContent;
 using static GemCuttingAndJewellery.Systems.ModularMeshData;
 
 namespace GemCuttingAndJewellery.Items
@@ -29,7 +32,7 @@ namespace GemCuttingAndJewellery.Items
         private AssetLocation[] sound = { new AssetLocation("gemcuttingandjewellery:sounds/grind1"), new AssetLocation("gemcuttingandjewellery:Sounds/grind2"), new AssetLocation("gemcuttingandjewellery:Sounds/grind3") };
         protected Dictionary<string, ModelTransform?> modelTransformCache = new Dictionary<string, ModelTransform?>();
         private Dictionary<string, MeshData> meshDataCache = new Dictionary<string, MeshData>();
-        GuiGemSelection gui;
+        GuiGemSelection? gui;
         private Dictionary<string, MeshData> originalMeshDataCache = new Dictionary<string, MeshData>();
 
         public override void OnBeforeRender(ICoreClientAPI capi, ItemStack itemstack, EnumItemRenderTarget target, ref ItemRenderInfo renderinfo)
@@ -63,7 +66,7 @@ namespace GemCuttingAndJewellery.Items
                     //if(!renderedOnce.ContainsKey(cacheKey))
                     //{
                         float size = (float)(Math.Log(gem.Attributes.GetFloat("size", 1) + 2) / 3);
-                        overlayMesh.ModelTransform(new ModelTransform() { Scale = size * 1.5f, Translation = new FastVec3f(0, (size * 1.5f + 3) / 2 - 2, 0) });
+                        overlayMesh.ModelTransform(new ModelTransform() { Scale = size * 0.2f, Translation = new FastVec3f(0, (size * 0.175f + 3) / 2 - 2, 0) });
                     //renderedOnce[cacheKey] = true;
                     //}
                     //(Vec3d, Vec3d) minMax = GeometryPicker.GetBoundingBox(item.GetOrCreateModularMesh(gem).ToMeshData(), renderinfo.Transform);
@@ -91,12 +94,12 @@ namespace GemCuttingAndJewellery.Items
             base.OnBeforeRender(capi, itemstack, target, ref renderinfo);
         }
 
-        public override void OnCreatedByCrafting(ItemSlot[] allInputslots, ItemSlot outputSlot, GridRecipe byRecipe)
+        public override void OnCreatedByCrafting(ItemSlot[] allInputslots, ItemSlot outputSlot, IRecipeBase byRecipe)
         {
             ItemStack? gem = null;
             foreach (ItemSlot slot in allInputslots)
             {
-                if (slot.Itemstack?.Item is ItemUncutGem)
+                if (slot.Itemstack?.Item is ItemUncutGem && outputSlot.Itemstack != null)
                 {
                     gem = slot.Itemstack;
                     if (gem.Attributes.GetFloat("size") > 30)
@@ -115,10 +118,10 @@ namespace GemCuttingAndJewellery.Items
 
         public override void OnHeldInteractStart(ItemSlot slot, EntityAgent byEntity, BlockSelection blockSel, EntitySelection entitySel, bool firstEvent, ref EnumHandHandling handling)
         {
-            if (blockSel != null && byEntity.World.BlockAccessor.GetBlock(blockSel.Position) != null && byEntity.World.BlockAccessor.GetBlock(blockSel.Position) is BlockMPBaseFacetingTable && GetToolMode(slot, byEntity as IPlayer, blockSel) == 1)
+            if (blockSel != null && GetToolMode(slot, (byEntity as IPlayer)!, blockSel) == 1 && byEntity.World.BlockAccessor.GetBlock(blockSel.Position) is BlockMPBaseFacetingTable)
             {
                 BEBehaviorMPBaseFacetingTable? beBe = byEntity.World.BlockAccessor.GetBlockEntity<BlockEntityFacetingTable>(blockSel.Position).GetBehavior<BEBehaviorMPBaseFacetingTable>();
-                if (beBe.shouldRender && beBe.Network.Speed >= 0.1 && slot.Itemstack.Attributes.GetItemstack("gem") != null)
+                if (beBe.shouldRender && beBe.Network.Speed >= 0.1 && slot.Itemstack!.Attributes.GetItemstack("gem") != null)
                 {
                     slot.Itemstack.Attributes.SetBool("processing", true);
                     slot.Itemstack.Attributes.SetBlockPos("block", blockSel.Position);
@@ -128,10 +131,10 @@ namespace GemCuttingAndJewellery.Items
                     return;
                 }
             }
-            else if (GetToolMode(slot, byEntity as IPlayer, blockSel) == 0 && slot.Itemstack.Attributes.GetItemstack("gem") != null)
+            else if (GetToolMode(slot, (byEntity as IPlayer)! , blockSel!) == 0 && slot.Itemstack!.Attributes.GetItemstack("gem") != null)
             {
                 var player = byEntity as EntityPlayer;
-                player.StartAnimation("spearidle");
+                player!.StartAnimation("spearidle");
                 player.StartAnimation("scytheIdle");
 
                 if (api is ICoreClientAPI capi)
@@ -141,19 +144,19 @@ namespace GemCuttingAndJewellery.Items
                     ItemUncutGem? gem = stack.Item as ItemUncutGem;
                     string cacheKey = stack.Item.Code.ToShortString() + stack.Attributes.GetString("shape");
                     ModularMeshData modular = gem!.GetOrCreateModularMesh(stack);
-                    gui = new GuiGemSelection("gem-selection", capi.World.Player.Entity.Pos.AsBlockPos, capi, modular, slot);
-                    gui.TryOpen();
+                    gui = new GuiGemSelection("gem-selection", capi.World.Player.Entity.Pos.AsBlockPos, capi, gem.GetOrCreateModularMesh(stack), slot);
+                    api.Logger.Debug(gui.TryOpen().ToString());
                     handling = EnumHandHandling.PreventDefault;
                     return;
                 }
-                
+
             }
             base.OnHeldInteractStart(slot, byEntity, blockSel, entitySel, firstEvent, ref handling);
         }
 
         public override bool OnHeldInteractStep(float secondsUsed, ItemSlot slot, EntityAgent byEntity, BlockSelection blockSel, EntitySelection entitySel)
         {
-            if (slot.Itemstack.Attributes.GetBool("processing") && blockSel.Position == slot.Itemstack.Attributes.GetBlockPos("block"))
+            if (GetToolMode(slot, (byEntity as IPlayer)!, blockSel) == 1 && slot.Itemstack!.Attributes.GetBool("processing") && blockSel.Position == slot.Itemstack.Attributes.GetBlockPos("block") && slot.Itemstack.Attributes.GetVec3is("grindedFace") != null)
             {
                 BlockEntityFacetingTable? be = byEntity.World.BlockAccessor.GetBlockEntity<BlockEntityFacetingTable>(blockSel.Position);
                 BEBehaviorMPBaseFacetingTable ? beBe = be.GetBehavior<BEBehaviorMPBaseFacetingTable>();
@@ -187,7 +190,6 @@ namespace GemCuttingAndJewellery.Items
                         ItemUncutGem gemItem = (ItemUncutGem)gem.Item;
                         if (gemItem.grindingParticles != null && gemItem.GemParticleColors != null)
                         {
-                            
                             gemItem.grindingParticles.Color = gemItem.GemParticleColors[api.World.Rand.Next(25)];
                             double dist2 = byEntity.Pos.DistanceTo(blockSel.Position.ToVec3d().Add(blockSel.HitPosition)) - 0.3;
                             gemItem.grindingParticles.AddVelocity = new Vec3f(direction * -speed * 2, speed, direction*speed*2);
@@ -198,22 +200,23 @@ namespace GemCuttingAndJewellery.Items
                     }
                     return true;
                 }
-            } else if (GetToolMode(slot, byEntity as IPlayer, blockSel) == 0)
+            } else if (GetToolMode(slot, (byEntity as IPlayer)!, blockSel) == 0)
             {
                 if (api is ICoreClientAPI capi)
                 {
-                    ItemStack? stack = slot.Itemstack.Attributes.GetItemstack("gem");
-                    stack?.ResolveBlockOrItem(capi.World);
-                    string cacheKey = stack.Item.Code.ToShortString() + stack.Attributes.GetString("shape");
-                    if (stack?.Item is ItemUncutGem gem)
-                    {
+                    //ItemStack? stack = slot.Itemstack.Attributes.GetItemstack("gem");
+                    //stack?.ResolveBlockOrItem(capi.World);
+                    //string cacheKey = stack.Item.Code.ToShortString() + stack.Attributes.GetString("shape");
+                    //if (stack?.Item is ItemUncutGem gem)
+                    //{
 
-                        //api.Logger.Debug($"{capi.World.Player.CameraYaw} vs {byEntity.Pos.Yaw}");
-                        //api.Logger.Debug($"{capi.World.Player.CameraPitch} vs {byEntity.Pos.Pitch}");
-                        float size = (float)(Math.Log(stack.Attributes.GetFloat("size", 1) + 2) / 3);
-                        Vec3d rayDir = GeometryPicker.ScreenToWorldRay(capi, capi.Input.MouseX, capi.Input.MouseY);
-                    }
+                    //    //api.Logger.Debug($"{capi.World.Player.CameraYaw} vs {byEntity.Pos.Yaw}");
+                    //    //api.Logger.Debug($"{capi.World.Player.CameraPitch} vs {byEntity.Pos.Pitch}");
+                    //    float size = (float)(Math.Log(stack.Attributes.GetFloat("size", 1) + 2) / 3);
+                    //    Vec3d rayDir = GeometryPicker.ScreenToWorldRay(capi, capi.Input.MouseX, capi.Input.MouseY);
+                    //}
                 }
+
                 return true;
             }
             return false;
@@ -223,16 +226,15 @@ namespace GemCuttingAndJewellery.Items
         {
             if (api.World.Side == EnumAppSide.Server)
             {
-                slot.Itemstack.ResolveBlockOrItem(byEntity.World);
+                slot.Itemstack!.ResolveBlockOrItem(byEntity.World);
                 slot.Itemstack.Attributes.SetBool("processing", false);
                 slot.Itemstack.Attributes.SetItemstack("block", null);
                 slot.MarkDirty();
             }
-            if (GetToolMode(slot, byEntity as IPlayer, blockSel) == 0 && slot.Itemstack.Attributes.GetItemstack("gem") is ItemStack gem )
+            if (GetToolMode(slot, (byEntity as IPlayer)!, blockSel) == 0 && slot.Itemstack!.Attributes.GetItemstack("gem") is ItemStack gem)
             {
                 byEntity.StopAnimation("spearidle");
                 byEntity.StopAnimation("scytheIdle");
-                gui.TryClose();
                 //logTimer = 0;
                 //lastSecondsUsed = 0;
             }
@@ -241,7 +243,7 @@ namespace GemCuttingAndJewellery.Items
 
         public override void GetHeldItemInfo(ItemSlot inslot, StringBuilder dsc, IWorldAccessor world, bool withDebugInfo)
         {
-            ItemStack gem = inslot.Itemstack.Attributes.GetItemstack("gem");
+            ItemStack gem = inslot.Itemstack!.Attributes.GetItemstack("gem");
 
             // Append gem information to the description
             if (gem != null) {
@@ -274,20 +276,30 @@ namespace GemCuttingAndJewellery.Items
 
         public void GrindGem( ItemSlot slot)
         {
-            if (slot.Itemstack.Attributes.GetItemstack("gem") is ItemStack gem && gem.Attributes.GetString("shape") != null)
+            if (slot.Itemstack!.Attributes.GetItemstack("gem") is ItemStack gem && gem.Attributes.GetString("shape") != null)
             {
                 if (gem.Item is not ItemUncutGem item) return;
-                int face = slot.Itemstack.Attributes.GetInt("grindedFace");
+                Vec3i[] faces = slot.Itemstack.Attributes.GetVec3is("grindedFace");
                 ModularMeshData modular = item.GetOrCreateModularMesh(gem);
+
+                if( faces.Length > 0)
+                {
+                    for (int i = 0; i < faces.Length; i++)
+                    {
+                        api.Logger.Debug($"Grind face: {faces[i]}");
+                    }
+                }
+
+                
 
                 // toolMode maps to either a face or a corner
                 // Every 5th mode is a face selector, the rest are corners
                 //if (toolMode % 5 == 0)
                 //{
                 //int faceIndex = toolMode / 5;
-                api.Logger.Debug($"{face}");
-                if (face < modular.Faces.Count)
-                    GrindFace(modular, modular.Faces[face], gem, item);
+                //api.Logger.Debug($"{face}");
+                //if (face < modular.Faces.Count)
+                //    GrindFace(modular, modular.Faces[face], gem, item);
                 //}
                 //else
                 //{
@@ -379,16 +391,17 @@ namespace GemCuttingAndJewellery.Items
 
         public override void SetToolMode(ItemSlot slot, IPlayer byPlayer, BlockSelection blockSelection, int toolMode)
         {
-            slot.Itemstack.Attributes.SetInt("toolMode", toolMode);
+            api.Logger.Debug($"{slot.Itemstack!.Attributes.GetVec3is("grindedFace", [])}");
+            slot.Itemstack!.Attributes.SetInt("toolMode", toolMode);
         }
         public override int GetToolMode(ItemSlot slot, IPlayer byPlayer, BlockSelection blockSelection)
         {
-            return slot.Itemstack.Attributes.GetInt("toolMode");
+            return slot.Itemstack!.Attributes.GetInt("toolMode");
         }
 
         public override SkillItem[] GetToolModes(ItemSlot slot, IClientPlayer forPlayer, BlockSelection blockSel)
         {
-            if (slot.Itemstack.Attributes.GetItemstack("gem") is not ItemStack gem
+            if (slot.Itemstack!.Attributes.GetItemstack("gem") is not ItemStack gem
                 || gem.Attributes.GetString("shape") == null || gem.Item is not ItemUncutGem item)
                 return base.GetToolModes(slot, forPlayer, blockSel);
             SkillItem[] modes =
@@ -405,34 +418,34 @@ namespace GemCuttingAndJewellery.Items
             return modes;
         }
 
-            /*----SELECT FACE----*/
-            //ModularMeshData modular = item.GetOrCreateModularMesh(gem);
+        /*----SELECT FACE----*/
+        //ModularMeshData modular = item.GetOrCreateModularMesh(gem);
 
-            //// 1 face selector + 4 corner selectors per face
-            //SkillItem[] modes = new SkillItem[modular.Faces.Count * 5];
+        //// 1 face selector + 4 corner selectors per face
+        //SkillItem[] modes = new SkillItem[modular.Faces.Count * 5];
 
-            //for (int f = 0; f < modular.Faces.Count; f++)
-            //{
-            //    Face face = modular.Faces[f];
-            //    int baseMode = f * 5;
+        //for (int f = 0; f < modular.Faces.Count; f++)
+        //{
+        //    Face face = modular.Faces[f];
+        //    int baseMode = f * 5;
 
-            //    modes[baseMode] = new SkillItem()
-            //    {
-            //        Linebreak = true,
-            //        Enabled = true,
-            //        Name = $"Face {f} (Normal: {face.Normal.X:F2}, {face.Normal.Y:F2}, {face.Normal.Z:F2})"
-            //    };
+        //    modes[baseMode] = new SkillItem()
+        //    {
+        //        Linebreak = true,
+        //        Enabled = true,
+        //        Name = $"Face {f} (Normal: {face.Normal.X:F2}, {face.Normal.Y:F2}, {face.Normal.Z:F2})"
+        //    };
 
-            //    for (int c = 0; c < 4; c++)
-            //    {
-            //        Vec3f pos = face.Vertices[c].Position;
-            //        modes[baseMode + 1 + c] = new SkillItem()
-            //        {
-            //            Enabled = true,
-            //            Name = $"Corner {c}: ({pos.X:F2}, {pos.Y:F2}, {pos.Z:F2})"
-            //        };
-            //    }
-            //}
+        //    for (int c = 0; c < 4; c++)
+        //    {
+        //        Vec3f pos = face.Vertices[c].Position;
+        //        modes[baseMode + 1 + c] = new SkillItem()
+        //        {
+        //            Enabled = true,
+        //            Name = $"Corner {c}: ({pos.X:F2}, {pos.Y:F2}, {pos.Z:F2})"
+        //        };
+        //    }
+        //}
 
 
     }

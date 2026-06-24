@@ -9,6 +9,6 @@
     "description": "A mod that allows the cutting and setting of gemstones",
     "version": "1.0.0",
     "dependencies": {
-        "game": "1.21.0"
+        "game": "1.22.3"
     }
 }

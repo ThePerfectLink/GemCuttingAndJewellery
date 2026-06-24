@@ -261,15 +261,15 @@
     },
     "*uranium": {
       "name": "Uranium",
-      "size": {
-        "dist": "strongerinvexp",
-        "avg": 20,
-        "var": 10
-      },
       "quality": {
         "dist": "strongerinvexp",
         "avg": 0.1,
         "var": 0.9
+      },
+      "size": {
+        "dist": "strongerinvexp",
+        "avg": 20,
+        "var": 10
       }
     }
   },

@@ -268,5 +268,24 @@ namespace GemCuttingAndJewellery.Systems
             dir.Normalize();
             return dir;
         }
+
+        public static Vec3i FaceToVoxelCoord(Face face)
+        {
+            // All 4 verts of a voxel face share the same voxel origin (within 1/16f)
+            // so taking the min of each axis recovers the voxel's grid position
+            Vec3f v = face.Vertices[0].Position.Clone();
+            foreach (var vert in face.Vertices)
+            {
+                v.X = Math.Min(v.X, vert.Position.X);
+                v.Y = Math.Max(v.Y, vert.Position.Y); // Y is negated, so max = most negative = grid origin
+                v.Z = Math.Min(v.Z, vert.Position.Z);
+            }
+
+            int x = (int)Math.Round(v.X * 16f);
+            int y = (int)Math.Round(-v.Y * 16f);
+            int z = (int)Math.Round(v.Z * 16f);
+
+            return new Vec3i(x,y,z);
+        }
     }
 }

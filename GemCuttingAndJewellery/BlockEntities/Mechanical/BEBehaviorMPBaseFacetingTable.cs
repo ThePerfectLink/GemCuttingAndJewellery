@@ -42,10 +42,6 @@ namespace GemCuttingAndJewellery.BlockEntities.Mechanical
         {
             if (network == null) return lastKnownAngleRad;
 
-            if (isRotationReversed())
-            {
-                return (lastKnownAngleRad = (GameMath.TWOPI * 2) - (network.AngleRad * this.GearedRatio) % (GameMath.TWOPI * 2));
-            }
 
             return (lastKnownAngleRad = (network.AngleRad * this.GearedRatio) % (GameMath.TWOPI * 2));
         }

@@ -56,7 +56,7 @@ namespace GemCuttingAndJewellery.Blocks.Mechanical
             return base.OnBlockInteractStart(world, byPlayer, blockSel);
         }
 
-        public override bool HasMechPowerConnectorAt(IWorldAccessor world, BlockPos pos, BlockFacing face)
+        public override bool HasMechPowerConnectorAt(IWorldAccessor world, BlockPos pos, BlockFacing face, BlockMPBase block)
         {
             string side = this.Variant["side"];
             if (side == null) return false;
@@ -75,7 +75,7 @@ namespace GemCuttingAndJewellery.Blocks.Mechanical
             if (nblock is IMechanicalPowerBlock block)
             {
                 //determines if power should be given to block once placed.
-                if (block != null && block.HasMechPowerConnectorAt(world, OutputBlockPos, OutputOpposite))
+                if (block != null && block.HasMechPowerConnectorAt(world, OutputBlockPos, OutputOpposite, this))
                 {
                     block.DidConnectAt(world, OutputBlockPos, OutputOpposite);
                     
